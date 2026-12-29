@@ -118,6 +118,46 @@ Dates are `YYYY-MM-DD` and times are 24-hour `HH:MM`.
 Errors: `422` invalid input, `404` unknown room or order, `409` the room is
 already ordered, `500` unexpected error.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph Browser
+        UI["React page<br/>App.jsx and components"] --> Client["api.js"]
+    end
+    subgraph Server["Python server (Uvicorn runs FastAPI)"]
+        Security["security.py<br/>host check, security headers"] --> Routes["main.py<br/>routes"]
+        Routes -. "checks input with" .-> Schemas["schemas.py"]
+        Routes --> Service["service.py<br/>business rules"]
+        Service --> Database["database.py<br/>connections, transactions"]
+        Routes --> Files["frontend/dist<br/>built page"]
+    end
+    Client -- "/api requests, JSON" --> Security
+    Browser -- "opens the page" --> Security
+    Database --> DB[("SQLite<br/>meeting_rooms.db")]
+```
+
+**One server.** `npm run build` translates the React code into plain HTML, CSS
+and JavaScript in `frontend/dist/`. Uvicorn sends those files to the browser and
+also answers the API calls. The Vite server is used only during development.
+
+**Each backend file has one job.** Routes know about HTTP but not about SQL.
+The business rules know nothing about HTTP, so they stay in one place and are
+easy to change and test.
+
+**What happens when a user creates an order:**
+
+1. `OrderForm` checks the fields and `api.js` sends `POST /api/orders`.
+2. `schemas.py` checks types, formats and lengths. Invalid input gets `422`.
+3. `service.py` starts a transaction that locks the database for writing, then
+   checks the room, its capacity and overlapping orders.
+4. If a rule is broken, nothing is saved and the form shows the reason.
+   Otherwise the order is saved and the server answers `201`.
+5. The page loads the orders, rooms and dashboard again, without a refresh.
+
+The browser checks are only for quick feedback. The server always checks again,
+because requests can be sent without using the page.
+
 ## Structure
 
 | Path | Purpose |
